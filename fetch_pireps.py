@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch recent turbulence PIREPs, G-AIRMETs and International SIGMETs from
 NOAA AWC and write site/pirep.json, site/gairmet.json and site/isigmet.json,
-plus winds over North America and Europe (winds.json) and NOAA's turbulence forecast for the flight
+plus winds over North America, the North Atlantic and Europe (winds.json) and NOAA's turbulence forecast for the flight
 profile view (gtg.json, see gtg_profile.py).
 
 Run by the GitHub Actions workflow every few minutes. AWC returns at most
@@ -87,6 +87,11 @@ WIND_LEVELS = {"250": "250hPa", "700": "700hPa", "sfc": "10m"}
 
 # Areas with their own grid and model. North America uses NOAA's GFS; Europe
 # uses DWD's ICON-EU (a 7 km European model), falling back to ECMWF's IFS.
+# The North Atlantic (and eastern Canada) fills the gap between them with
+# GFS too, so the seam with North America is the same model. All grids sit on
+# the same 3-degree lattice. The Atlantic grid shares the -66 column with North
+# America and overlaps Europe from 21W to 12W so the page can blend the two
+# models smoothly there instead of showing a hard edge.
 WIND_REGIONS = {
     "us": {
         "grid": [(lat, lon) for lat in range(24, 52, 3) for lon in range(-126, -64, 3)],
@@ -96,6 +101,14 @@ WIND_REGIONS = {
         # Canaries/North Africa edge to North Cape, Iceland to the Black Sea
         "grid": [(lat, lon) for lat in range(33, 72, 3) for lon in range(-21, 43, 3)],
         "tries": [("https://api.open-meteo.com/v1/forecast", {"models": "icon_eu"}, "ICON-EU"),
+                  ("https://api.open-meteo.com/v1/forecast", {"models": "ecmwf_ifs025"}, "ECMWF IFS")],
+    },
+    "atl": {
+        # Florida Straits to Greenland/Iceland, Nova Scotia to the Bay of Biscay,
+        # plus Quebec, Labrador and Hudson Bay north of the US grid (51N up)
+        "grid": [(lat, lon) for lat in range(24, 72, 3) for lon in range(-84, -9, 3)
+                 if lon >= -66 or lat >= 51],
+        "tries": [("https://api.open-meteo.com/v1/gfs", {}, "GFS"),
                   ("https://api.open-meteo.com/v1/forecast", {"models": "ecmwf_ifs025"}, "ECMWF IFS")],
     },
 }
@@ -127,7 +140,7 @@ def fetch_wind_region(grid, url, extra):
             times = times or h["time"]
             for k, suf in WIND_LEVELS.items():
                 levels[k].append([lat, lon, rnd(h[f"wind_speed_{suf}"]), rnd(h[f"wind_direction_{suf}"])])
-        time.sleep(1)
+        time.sleep(6)  # stay under Open-Meteo's 600 locations a minute when all areas refresh together
     # a model with no data at some level (all nulls) is no good; try the next one
     for k, pts in levels.items():
         if not any(x is not None for p in pts for x in p[2]):
@@ -144,14 +157,15 @@ def fetch_wind_region(grid, url, extra):
 
 
 def write_winds(site):
-    """Winds at three altitudes on 3-degree grids over North America and
-    Europe from Open-Meteo (free, non-commercial, CC BY 4.0): 250 hPa (about
+    """Winds at three altitudes on 3-degree grids over North America, the
+    North Atlantic and Europe from Open-Meteo (free, non-commercial, CC BY 4.0): 250 hPa (about
     34,000 ft), 700 hPa (about 10,000 ft) and 10 m above the ground. Each area
     is refetched only every few hours to stay well inside the free daily
     limit; otherwise the live copy is reused.
 
     winds.json keeps North America at the top level (as before) and adds
-    Europe under "eu" with its own model, times and levels."""
+    Europe under "eu" and the North Atlantic under "atl", each with its own
+    model, times and levels."""
     out = site / "winds.json"
     prev = {}
     try:
@@ -160,7 +174,7 @@ def write_winds(site):
     except Exception as e:
         print(f"no live winds to reuse ({e})")
     now = datetime.now(timezone.utc)
-    prev_regions = {"us": prev, "eu": prev.get("eu") or {}}
+    prev_regions = {"us": prev, "eu": prev.get("eu") or {}, "atl": prev.get("atl") or {}}
     regions = {}
     for name, cfg in WIND_REGIONS.items():
         old = prev_regions[name]
@@ -168,7 +182,8 @@ def write_winds(site):
             age_h = (now - datetime.fromisoformat(old["fetchedAt"])).total_seconds() / 3600
         except Exception:
             age_h = None
-        usable = age_h is not None and set(old.get("levels", {})) == set(WIND_LEVELS)
+        usable = (age_h is not None and set(old.get("levels", {})) == set(WIND_LEVELS)
+                  and len(old["levels"]["250"]) == len(cfg["grid"]))  # a grid change means refetch
         if usable and age_h < WINDS_MAX_AGE_H:
             regions[name] = {k: old[k] for k in ("fetchedAt", "model", "times", "levels") if k in old}
             print(f"reused {name} winds from {age_h:.1f} h ago")
@@ -190,8 +205,9 @@ def write_winds(site):
     us = regions.get("us", {})
     doc = {**us, "fetchedAt": us.get("fetchedAt") or now.isoformat(timespec="seconds"),
            "levelNames": {"250": "250 hPa (about 34,000 ft)", "700": "700 hPa (about 10,000 ft)", "sfc": "10 m above ground"}}
-    if "eu" in regions:
-        doc["eu"] = regions["eu"]
+    for name in ("eu", "atl"):
+        if name in regions:
+            doc[name] = regions[name]
     out.write_text(json.dumps(doc, separators=(",", ":")))
 
 
