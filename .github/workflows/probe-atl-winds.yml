@@ -1,0 +1,40 @@
+name: Temporary check of North Atlantic winds
+on:
+  push:
+    branches: [claude/project-thread-ud923x]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p out
+          python - <<'PY'
+          import json, time, fetch_pireps as f
+          from pathlib import Path
+          t0 = time.time()
+          f.write_winds(Path("out"))
+          print("write_winds took", round(time.time() - t0), "s")
+          d = json.load(open("out/winds.json"))
+          print("top keys", list(d))
+          for name in ("eu", "atl"):
+              r = d.get(name, {}); print(name, r.get("model"), r.get("fetchedAt"), len(r.get("times", [])))
+              for k, pts in r.get("levels", {}).items():
+                  nulls = [p[:2] for p in pts if p[2][0] is None]
+                  print("  ", k, len(pts), "null at t0:", len(nulls), nulls[:10])
+          # compare models where they overlap (same hour index 0 may differ; match by time)
+          def at(r, k):
+              return {(p[0], p[1]): p for p in r["levels"][k]}
+          for other, name in ((d, "us"), (d["eu"], "eu")):
+              common = [t for t in other["times"] if t in d["atl"]["times"]]
+              if not common: print("no common times with", name); continue
+              t = common[min(3, len(common)-1)]; ia, io = d["atl"]["times"].index(t), other["times"].index(t)
+              A, O = at(d["atl"], "250"), at(other, "250")
+              both = sorted(set(A) & set(O))
+              diffs = [(ll, A[ll][2][ia], O[ll][2][io], A[ll][3][ia], O[ll][3][io]) for ll in both]
+              print("overlap with", name, "at", t, len(both), "points; sample", diffs[:12])
+          import os, gzip, base64; print("size", os.path.getsize("out/winds.json"))
+          b = base64.b64encode(gzip.compress(open("out/winds.json","rb").read(), 9)).decode()
+          print("B64START"); [print("B64:" + b[i:i+2000]) for i in range(0, len(b), 2000)]; print("B64END")
+          PY
