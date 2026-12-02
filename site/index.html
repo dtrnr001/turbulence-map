@@ -446,9 +446,9 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
     <h4>Overlays</h4>
     <p><b>Hazard forecasts (US)</b> (dashed shapes) show where moderate turbulence, icing, low clouds and strong winds are expected over the US. Pilots call these G-AIRMETs. <b>Severe weather warnings</b> (solid shapes) cover more serious hazards: severe turbulence, thunderstorms, icing and volcanic ash, worldwide, including over oceans. Pilots call these SIGMETs.</p>
     <h4>Radar and winds aloft</h4>
-    <p>The checkboxes at the bottom turn each layer on or off. Press and hold one to see its color key (one at a time, on the left); tap the map to close it. Besides the pilot reports, hazard forecasts and severe weather warnings, you can add <b>radar</b> (rain and storms from NOAA's quality-controlled radar mosaic, which filters out birds, bugs and ground clutter; refreshed every 5 minutes) and <b>wind</b> (forecast winds at 34,000 ft where airliners cruise, at 10,000 ft, or at the surface; press and hold Wind to pick the altitude on the slider at the right). Turbulence is more common near storms, along the edges of a strong jet stream, and in strong surface winds near the ground, so these help explain the reports.</p>
+    <p>The checkboxes at the bottom turn each layer on or off. Press and hold one to see its color key (one at a time, on the left); tap the map to close it. Besides the pilot reports, hazard forecasts and severe weather warnings, you can add <b>radar</b> (rain and storms from NOAA's quality-controlled radar mosaic, which filters out birds, bugs and ground clutter; refreshed every 5 minutes) and <b>wind</b> (forecast winds over North America and Europe at 34,000 ft where airliners cruise, at 10,000 ft, or at the surface; press and hold Wind to pick the altitude on the slider at the right). Turbulence is more common near storms, along the edges of a strong jet stream, and in strong surface winds near the ground, so these help explain the reports.</p>
     <h4>Where the data comes from</h4>
-    <p>NOAA's Aviation Weather Center; radar from NOAA's MRMS mosaic; winds from the GFS model via <a href="https://open-meteo.com/" style="color:var(--accent)">Open-Meteo</a> (CC BY 4.0). The map refreshes itself every few minutes. The pill at the top says how old the newest data is (green is fresh, amber is getting old, red means the feed has stalled), and you can tap it to refresh right away. It's for curiosity and context, not flight planning.</p>
+    <p>NOAA's Aviation Weather Center; radar from NOAA's MRMS mosaic; winds from NOAA's GFS model (North America) and DWD's ICON-EU model (Europe) via <a href="https://open-meteo.com/" style="color:var(--accent)">Open-Meteo</a> (CC BY 4.0). The map refreshes itself every few minutes. The pill at the top says how old the newest data is (green is fresh, amber is getting old, red means the feed has stalled), and you can tap it to refresh right away. It's for curiosity and context, not flight planning.</p>
   </div>
 </div>
 
@@ -1752,22 +1752,23 @@ const WIND_COLS = ["#ff4d4d", "#ff8a3d", "#f7c948", "#5fd1c1", "#7f93a3"];
 let windLvl = "250";
 try{ const l = localStorage.getItem("windLvl"); if(WIND_LEVELS[l]) windLvl = l; }catch(e){}
 const windColor = kt => { const st = WIND_LEVELS[windLvl].steps, i = st.findIndex(x => kt >= x); return WIND_COLS[i < 0 ? 4 : i]; };
-const windPoints = () => (windData.levels && windData.levels[windLvl]) || (windLvl === "250" ? windData.points : null);  // older files only had 34,000 ft
-function windIndex(){
-  if(!windData || !windData.times) return -1;
+// winds.json holds North America at the top level and Europe under "eu", each with its own model and times
+const windRegions = () => windData ? [windData, windData.eu].filter(Boolean) : [];
+const windPoints = r => (r.levels && r.levels[windLvl]) || (windLvl === "250" ? r.points : null);  // older files only had 34,000 ft
+function windIndex(r){
+  if(!r || !r.times) return -1;
   const now = Date.now();
   let best = -1, bestD = Infinity;
-  windData.times.forEach((t, i) => { const d = Math.abs(new Date(t + "Z") - now); if(d < bestD){ bestD = d; best = i; } });
+  r.times.forEach((t, i) => { const d = Math.abs(new Date(t + "Z") - now); if(d < bestD){ bestD = d; best = i; } });
   return best;
 }
 
 // Wind at any point, interpolated between the 3-degree grid points (using u/v so directions blend correctly)
-let windGrid = null;
-function buildWindGrid(){
-  windGrid = null;
-  const i = windIndex();
-  if(i < 0) return;
-  const pts = windPoints(); if(!pts) return;
+let windGrids = [];
+function gridFor(r){
+  const i = windIndex(r);
+  if(i < 0) return null;
+  const pts = windPoints(r); if(!pts) return null;
   const lats = [...new Set(pts.map(p => p[0]))].sort((a,b) => a-b), lons = [...new Set(pts.map(p => p[1]))].sort((a,b) => a-b);
   const idx = new Map(pts.map(p => [p[0] + "," + p[1], p]));
   const u = [], v = [];
@@ -1781,10 +1782,14 @@ function buildWindGrid(){
     }
     u.push(ur); v.push(vr);
   }
-  windGrid = {lats, lons, u, v, step: lats[1] - lats[0], when: new Date(windData.times[i] + "Z")};
+  return {lats, lons, u, v, step: lats[1] - lats[0], when: new Date(r.times[i] + "Z")};
 }
+function buildWindGrid(){ windGrids = windRegions().map(gridFor).filter(Boolean); }
 function windAt(lat, lon){
-  const g = windGrid; if(!g) return null;
+  for(const g of windGrids){ const w = windAtGrid(g, lat, lon); if(w) return w; }
+  return null;
+}
+function windAtGrid(g, lat, lon){
   const fy = (lat - g.lats[0]) / g.step, fx = (lon - g.lons[0]) / g.step;
   if(fy < 0 || fx < 0 || fy > g.lats.length-1 || fx > g.lons.length-1) return null;
   const y0 = Math.min(Math.floor(fy), g.lats.length-2), x0 = Math.min(Math.floor(fx), g.lons.length-2), ty = fy - y0, tx = fx - x0;
@@ -1921,7 +1926,7 @@ async function loadWinds(){
     const res = await fetch(`winds.json?t=${Date.now()}`, {cache: "no-store"});
     if(!res.ok) throw new Error(res.status);
     windData = await res.json();
-    drawWinds();
+    drawWinds(); windCredit();
   }catch(e){ $("windKey").textContent = "Winds unavailable right now"; }
 }
 
@@ -1930,11 +1935,21 @@ function setRadar(){
   if(on){ refreshRadar(); radarLayer.addTo(map); } else map.removeLayer(radarLayer);
   try{ localStorage.setItem("qt_radar", on ? "1" : "0"); }catch(e){}
 }
+let windCreditTxt = null;
+function windCredit(){
+  const ac = map.attributionControl;
+  if(windCreditTxt) ac.removeAttribution(windCreditTxt);
+  windCreditTxt = null;
+  if(!$("qtWinds").checked) return;
+  const models = windData ? windRegions().map(r => (r.model || "GFS").replace(/ via Open-Meteo$/, "")) : ["GFS"];
+  windCreditTxt = `Winds: <a href="https://open-meteo.com/">Open-Meteo</a> (${models.join(", ")})`;
+  ac.addAttribution(windCreditTxt);
+}
 function setWinds(){
   const on = $("qtWinds").checked;
-  const credit = 'Winds: <a href="https://open-meteo.com/">Open-Meteo</a> (GFS)';
-  if(on){ windLayer.addTo(map); loadWinds(); map.attributionControl.addAttribution(credit); }
-  else { map.removeLayer(windLayer); map.attributionControl.removeAttribution(credit); }
+  if(on){ windLayer.addTo(map); loadWinds(); }
+  else map.removeLayer(windLayer);
+  windCredit();
   try{ localStorage.setItem("qt_winds", on ? "1" : "0"); }catch(e){}
 }
 try{ $("qtRadar").checked = localStorage.getItem("qt_radar") === "1"; $("qtWinds").checked = localStorage.getItem("qt_winds") === "1"; }catch(e){}

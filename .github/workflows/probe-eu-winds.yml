@@ -28,5 +28,7 @@ jobs:
           for k, pts in eu["levels"].items():
               nulls = [p[:2] for p in pts if p[2][0] is None]
               print(k, len(pts), "null at t0:", len(nulls), nulls[:20])
-          import os; print("size", os.path.getsize("out/winds.json"))
+          import os, gzip, base64; print("size", os.path.getsize("out/winds.json"))
+          b = base64.b64encode(gzip.compress(open("out/winds.json","rb").read(), 9)).decode()
+          print("B64START"); [print("B64:" + b[i:i+2000]) for i in range(0, len(b), 2000)]; print("B64END")
           PY
