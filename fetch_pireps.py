@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch recent turbulence PIREPs, G-AIRMETs and International SIGMETs from
 NOAA AWC and write site/pirep.json, site/gairmet.json and site/isigmet.json,
-plus winds (winds.json) and NOAA's turbulence forecast for the flight
+plus winds over North America and Europe (winds.json) and NOAA's turbulence forecast for the flight
 profile view (gtg.json, see gtg_profile.py).
 
 Run by the GitHub Actions workflow every few minutes. AWC returns at most
@@ -85,24 +85,25 @@ LIVE_WINDS = "https://dtrnr001.github.io/turbulence-map/winds.json"
 WIND_LEVELS = {"250": "250hPa", "700": "700hPa", "sfc": "10m"}
 
 
-def write_winds(site):
-    """Winds at three altitudes on a 3-degree grid from Open-Meteo's GFS
-    (free, non-commercial, CC BY 4.0): 250 hPa (about 34,000 ft), 700 hPa
-    (about 10,000 ft) and 10 m above the ground. Refetched only every few
-    hours to stay well inside the free daily limit; otherwise the live copy
-    is reused."""
-    out = site / "winds.json"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(LIVE_WINDS, headers={"User-Agent": UA}), timeout=20) as r:
-            prev = json.loads(r.read())
-        age_h = (datetime.now(timezone.utc) - datetime.fromisoformat(prev["fetchedAt"])).total_seconds() / 3600
-        if age_h < WINDS_MAX_AGE_H and set(prev.get("levels", {})) == set(WIND_LEVELS):
-            out.write_text(json.dumps(prev, separators=(",", ":")))
-            print(f"reused winds from {age_h:.1f} h ago")
-            return
-    except Exception as e:
-        print(f"no reusable winds ({e})")
-    grid = [(lat, lon) for lat in range(24, 52, 3) for lon in range(-126, -64, 3)]
+# Areas with their own grid and model. North America uses NOAA's GFS; Europe
+# uses DWD's ICON-EU (a 7 km European model), falling back to ECMWF's IFS.
+WIND_REGIONS = {
+    "us": {
+        "grid": [(lat, lon) for lat in range(24, 52, 3) for lon in range(-126, -64, 3)],
+        "tries": [("https://api.open-meteo.com/v1/gfs", {}, "GFS")],
+    },
+    "eu": {
+        # Canaries/North Africa edge to North Cape, Iceland to the Black Sea
+        "grid": [(lat, lon) for lat in range(33, 72, 3) for lon in range(-21, 43, 3)],
+        "tries": [("https://api.open-meteo.com/v1/forecast", {"models": "icon_eu"}, "ICON-EU"),
+                  ("https://api.open-meteo.com/v1/forecast", {"models": "ecmwf_ifs025"}, "ECMWF IFS")],
+    },
+}
+WINDS_KEEP_STALE_H = 12  # if a fetch fails, keep showing an older copy for this long
+
+
+def fetch_wind_region(grid, url, extra):
+    """One model on one grid via Open-Meteo. Returns (times, levels) or None."""
     hourly = ",".join(f"wind_{v}_{suf}" for suf in WIND_LEVELS.values() for v in ("speed", "direction"))
     levels, times = {k: [] for k in WIND_LEVELS}, None
     rnd = lambda a: [None if x is None else round(x) for x in a]  # whole knots and degrees keep the file small
@@ -111,15 +112,15 @@ def write_winds(site):
         q = urllib.parse.urlencode({
             "latitude": ",".join(str(a) for a, _ in chunk), "longitude": ",".join(str(b) for _, b in chunk),
             "hourly": hourly, "wind_speed_unit": "kn",
-            "forecast_days": 2, "timezone": "UTC",
+            "forecast_days": 2, "timezone": "UTC", **extra,
         })
         try:
-            req = urllib.request.Request(f"https://api.open-meteo.com/v1/gfs?{q}", headers={"User-Agent": UA})
+            req = urllib.request.Request(f"{url}?{q}", headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=40) as r:
                 rows = json.loads(r.read())
         except Exception as e:
-            print(f"winds chunk failed: {e}", file=sys.stderr)
-            return  # keep the site working without winds rather than publish a partial grid
+            print(f"winds chunk failed ({url} {extra}): {e}", file=sys.stderr)
+            return None  # never publish a partial grid
         rows = rows if isinstance(rows, list) else [rows]
         for (lat, lon), row in zip(chunk, rows):
             h = row["hourly"]
@@ -127,13 +128,71 @@ def write_winds(site):
             for k, suf in WIND_LEVELS.items():
                 levels[k].append([lat, lon, rnd(h[f"wind_speed_{suf}"]), rnd(h[f"wind_direction_{suf}"])])
         time.sleep(1)
-    out.write_text(json.dumps({
-        "fetchedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "model": "GFS via Open-Meteo",
-        "levelNames": {"250": "250 hPa (about 34,000 ft)", "700": "700 hPa (about 10,000 ft)", "sfc": "10 m above ground"},
-        "times": times, "levels": levels,
-    }, separators=(",", ":")))
-    print(f"wrote winds at {len(levels)} levels for {len(grid)} grid points")
+    # a model with no data at some level (all nulls) is no good; try the next one
+    for k, pts in levels.items():
+        if not any(x is not None for p in pts for x in p[2]):
+            print(f"winds: {extra or url} has no {k} data", file=sys.stderr)
+            return None
+    # drop hours with no data anywhere (a 3-hourly model shows up as gaps between its steps)
+    keep = [i for i in range(len(times)) if any(p[2][i] is not None for pts in levels.values() for p in pts)]
+    if len(keep) < len(times):
+        times = [times[i] for i in keep]
+        for pts in levels.values():
+            for p in pts:
+                p[2], p[3] = [p[2][i] for i in keep], [p[3][i] for i in keep]
+    return times, levels
+
+
+def write_winds(site):
+    """Winds at three altitudes on 3-degree grids over North America and
+    Europe from Open-Meteo (free, non-commercial, CC BY 4.0): 250 hPa (about
+    34,000 ft), 700 hPa (about 10,000 ft) and 10 m above the ground. Each area
+    is refetched only every few hours to stay well inside the free daily
+    limit; otherwise the live copy is reused.
+
+    winds.json keeps North America at the top level (as before) and adds
+    Europe under "eu" with its own model, times and levels."""
+    out = site / "winds.json"
+    prev = {}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(LIVE_WINDS, headers={"User-Agent": UA}), timeout=20) as r:
+            prev = json.loads(r.read())
+    except Exception as e:
+        print(f"no live winds to reuse ({e})")
+    now = datetime.now(timezone.utc)
+    prev_regions = {"us": prev, "eu": prev.get("eu") or {}}
+    regions = {}
+    for name, cfg in WIND_REGIONS.items():
+        old = prev_regions[name]
+        try:
+            age_h = (now - datetime.fromisoformat(old["fetchedAt"])).total_seconds() / 3600
+        except Exception:
+            age_h = None
+        usable = age_h is not None and set(old.get("levels", {})) == set(WIND_LEVELS)
+        if usable and age_h < WINDS_MAX_AGE_H:
+            regions[name] = {k: old[k] for k in ("fetchedAt", "model", "times", "levels") if k in old}
+            print(f"reused {name} winds from {age_h:.1f} h ago")
+            continue
+        got = None
+        for url, extra, model in cfg["tries"]:
+            got = fetch_wind_region(cfg["grid"], url, extra)
+            if got:
+                times, levels = got
+                regions[name] = {"fetchedAt": now.isoformat(timespec="seconds"),
+                                 "model": f"{model} via Open-Meteo", "times": times, "levels": levels}
+                print(f"wrote {name} winds ({model}) at {len(levels)} levels for {len(cfg['grid'])} grid points")
+                break
+        if not got and usable and age_h < WINDS_KEEP_STALE_H:
+            regions[name] = {k: old[k] for k in ("fetchedAt", "model", "times", "levels") if k in old}
+            print(f"kept {name} winds from {age_h:.1f} h ago after a failed fetch")
+    if not regions:
+        return  # keep the site working without winds
+    us = regions.get("us", {})
+    doc = {**us, "fetchedAt": us.get("fetchedAt") or now.isoformat(timespec="seconds"),
+           "levelNames": {"250": "250 hPa (about 34,000 ft)", "700": "700 hPa (about 10,000 ft)", "sfc": "10 m above ground"}}
+    if "eu" in regions:
+        doc["eu"] = regions["eu"]
+    out.write_text(json.dumps(doc, separators=(",", ":")))
 
 
 def main(out):
