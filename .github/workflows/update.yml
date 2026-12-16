@@ -42,14 +42,32 @@ jobs:
         with:
           path: site
       # GitHub sometimes can't see the just-uploaded artifact yet; wait and retry once.
+      # Each deploy gets its own version label. With the commit ID alone (the default),
+      # GitHub Pages started treating every re-deploy of the same commit as "already live"
+      # on 2026-12-15: deploys said success but the site kept serving old reports.
       - id: deploy1
         uses: actions/deploy-pages@v4
         continue-on-error: true
+        env:
+          GITHUB_SHA: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
       - if: steps.deploy1.outcome == 'failure'
         run: sleep 30
       - id: deployment
         if: steps.deploy1.outcome == 'failure'
         uses: actions/deploy-pages@v4
+        env:
+          GITHUB_SHA: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-retry
+      # Make sure the live site really serves the reports we just fetched; fail loudly if not.
+      - name: Check the live site updated
+        run: |
+          want=$(python3 -c "import json; print(json.load(open('site/pirep.json'))['fetchedAt'])")
+          for i in $(seq 1 18); do
+            got=$(curl -fsS "https://dtrnr001.github.io/turbulence-map/pirep.json?t=$(date +%s%N)" | python3 -c "import json,sys; print(json.load(sys.stdin).get('fetchedAt',''))" || true)
+            if [ "$got" = "$want" ]; then echo "live site has the reports fetched at $want"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::live site still shows reports fetched at ${got:-unknown}, expected $want"
+          exit 1
 
   # Start the next update about 10 minutes after this one started.
   # Skipped if another update is already queued or running, so chains never pile up.
