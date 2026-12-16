@@ -22,11 +22,11 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # about 2 minutes once an hour when a new turbulence forecast (GTG) comes out, under 1 minute otherwise
-    timeout-minutes: 10
+    # about 6 minutes once an hour when a new turbulence forecast (GTG) comes out, 1-2 minutes otherwise
+    timeout-minutes: 15
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.deploy1.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,18 +38,59 @@ jobs:
       - name: Fetch turbulence PIREPs from NOAA AWC
         run: python fetch_pireps.py site/pirep.json
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v4
+      - id: artifact
+        uses: actions/upload-pages-artifact@v4
         with:
           path: site
-      # GitHub sometimes can't see the just-uploaded artifact yet; wait and retry once.
-      - id: deploy1
-        uses: actions/deploy-pages@v4
-        continue-on-error: true
-      - if: steps.deploy1.outcome == 'failure'
-        run: sleep 30
+      # Deploy with a version label that is new every run. The standard deploy-pages action
+      # labels each deploy with the commit ID, and since 2026-12-15 GitHub Pages treats a
+      # repeat deploy of the same commit as "already live": it said success but kept serving
+      # old reports. Retries cover GitHub sometimes not seeing the just-uploaded artifact yet.
       - id: deployment
-        if: steps.deploy1.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/github-script@v7
+        env:
+          ARTIFACT_ID: ${{ steps.artifact.outputs.artifact_id }}
+          BUILD_VERSION: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+            let dep, lastErr;
+            for (let i = 1; i <= 4 && !dep; i++) {
+              try {
+                const oidc = await core.getIDToken();
+                const res = await github.request("POST /repos/{owner}/{repo}/pages/deployments", {
+                  owner, repo, artifact_id: Number(process.env.ARTIFACT_ID),
+                  pages_build_version: `${process.env.BUILD_VERSION}-${i}`, oidc_token: oidc,
+                });
+                dep = res.data;
+              } catch (e) { lastErr = e; core.info(`create attempt ${i} failed: ${e.status} ${e.message}`); await sleep(20000); }
+            }
+            if (!dep) throw lastErr;
+            const id = dep.id || dep.status_url.split("/").pop();
+            core.info(`created Pages deployment ${id}`);
+            core.setOutput("page_url", dep.page_url);
+            const bad = ["deployment_failed", "deployment_content_failed", "deployment_cancelled", "deployment_lost", "deployment_perms_error"];
+            for (let t = 0; t < 60; t++) {
+              await sleep(5000);
+              let st;
+              try { st = (await github.request("GET /repos/{owner}/{repo}/pages/deployments/{id}", {owner, repo, id})).data.status; }
+              catch (e) { core.info(`status check failed: ${e.message}`); continue; }
+              if (st === "succeed") { core.info("Pages deployment succeeded"); return; }
+              if (bad.includes(st)) throw new Error(`Pages deployment ended with ${st}`);
+            }
+            throw new Error("Pages deployment timed out");
+      # Make sure the live site really serves the reports we just fetched; fail loudly if not.
+      - name: Check the live site updated
+        run: |
+          want=$(python3 -c "import json; print(json.load(open('site/pirep.json'))['fetchedAt'])")
+          for i in $(seq 1 18); do
+            got=$(curl -fsS "https://dtrnr001.github.io/turbulence-map/pirep.json?t=$(date +%s%N)" | python3 -c "import json,sys; print(json.load(sys.stdin).get('fetchedAt',''))" || true)
+            if [ "$got" = "$want" ]; then echo "live site has the reports fetched at $want"; exit 0; fi
+            sleep 10
+          done
+          echo "::error::live site still shows reports fetched at ${got:-unknown}, expected $want"
+          exit 1
 
   # Start the next update about 10 minutes after this one started.
   # Skipped if another update is already queued or running, so chains never pile up.
