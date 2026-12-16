@@ -1,0 +1,13 @@
+name: Test SHA override (temporary)
+on:
+  push:
+    branches: [claude/project-thread-fierfk]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          GITHUB_SHA: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        with:
+          script: console.log("SHA_SEEN=" + process.env.GITHUB_SHA)
