@@ -11,7 +11,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: pages
+  group: pages-test
   cancel-in-progress: false
 
 jobs:
