@@ -9,6 +9,8 @@ const shots = [
   {name: "4_satellite_atl_surface_wind", c: [33.637, -84.428], z: 14, sat: true, winds: true, key: "qtWinds"},
   {name: "5_satellite_lhr_wind", c: [51.47, -0.4543], z: 14, sat: true, winds: true},
   {name: "6_satellite_zoom19_overzoom", c: [33.6400, -84.4180], z: 19, sat: true},
+  {name: "8_satellite_den_wind_zoom12", c: [39.856, -104.676], z: 12, sat: true, winds: true},
+  {name: "9_before_main_radar_zoom12", url: "http://localhost:8001/", c: [33.64, -84.43], z: 12, sat: null, radar: true},
   {name: "7_street_zoom18_atl", c: [33.6400, -84.4180], z: 18, sat: false},
 ];
 (async () => {
@@ -21,6 +23,7 @@ const shots = [
       localStorage.setItem("keyOpen", s.key || "");
       if(s.sat !== null) localStorage.setItem("base_sat", s.sat ? "1" : "0");
       localStorage.setItem("qt_winds", s.winds ? "1" : "0");
+      localStorage.setItem("qt_radar", s.radar ? "1" : "0");
     }, s);
     const p = await ctx.newPage();
     p.on("pageerror", e => console.log(s.name, "ERROR", e.message));

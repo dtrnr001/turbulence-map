@@ -1935,19 +1935,22 @@ const WindCanvas = L.Layer.extend({
     ctx.clearRect(0, 0, this._w, this._h);
     ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = 1.2;
     const still = reduceMotion.matches;
+    // On satellite photos thin arrows vanish, so give them a dark outline; close in, draw them bigger.
+    const sat = map.hasLayer(satBase), big = this._map.getZoom() >= 10 ? 1.8 : 1;
     for(const p of this._parts){
       if(p.dead) continue;
       const f = this._at(p.x, p.y);
       if(!f) continue;
       // fade in and out so arrows don't pop
       const fade = still ? 1 : Math.min(1, p.age / .6, (p.life - p.age) / .6);
-      ctx.globalAlpha = Math.max(0, fade) * (f.faint ? .3 : .55);
+      ctx.globalAlpha = Math.max(0, fade) * (sat ? (f.faint ? .6 : .9) : (f.faint ? .3 : .55));
       ctx.strokeStyle = f.col;
-      const len = Math.min(7, 4 + f.kt * WIND_LEVELS[windLvl].speed / 40), hl = 2.4, px = -f.dy, py = f.dx;
+      const len = Math.min(7, 4 + f.kt * WIND_LEVELS[windLvl].speed / 40) * big, hl = 2.4 * big, px = -f.dy, py = f.dx;
       const hx = p.x + f.dx * len / 2, hy = p.y + f.dy * len / 2;
       ctx.beginPath();
       ctx.moveTo(p.x - f.dx * len / 2, p.y - f.dy * len / 2); ctx.lineTo(hx, hy);
       ctx.moveTo(hx - f.dx * hl + px * hl * .7, hy - f.dy * hl + py * hl * .7); ctx.lineTo(hx, hy); ctx.lineTo(hx - f.dx * hl - px * hl * .7, hy - f.dy * hl - py * hl * .7);
+      if(sat){ ctx.strokeStyle = "#000a"; ctx.lineWidth = 3.4; ctx.stroke(); ctx.strokeStyle = f.col; ctx.lineWidth = 1.6; }
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
