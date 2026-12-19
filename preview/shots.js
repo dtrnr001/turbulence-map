@@ -1,4 +1,4 @@
-// Temporary: phone screenshots for the PR. Removed before merge.
+// Temporary: phone screenshots for the PR. Removed before merge. (v2)
 const { chromium, devices } = require('playwright');
 const [,, base, out] = process.argv;
 const shots = [
