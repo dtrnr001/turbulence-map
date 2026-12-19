@@ -18,6 +18,7 @@
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 #map{position:absolute;inset:0;background:#1b2228}
+.sat-tiles{filter:brightness(.85) saturate(.8)} /* a touch dimmer so reports and radar still stand out */
 .dark-tiles{filter:grayscale(1) invert(1) brightness(.95) contrast(.6)} /* plain gray: no green forests, so radar colors stand out */
 .panel{position:absolute;z-index:1000;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;backdrop-filter:blur(6px)}
 label{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
@@ -348,6 +349,7 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
     <div class="lyr"><label><input type="checkbox" id="ovIsigmet">Severe warnings</label></div>
     <div class="lyr"><label><input type="checkbox" id="qtRadar">Radar</label></div>
     <div class="lyr"><label><input type="checkbox" id="qtWinds">Wind<span class="alt" id="windAltTag"></span></label></div>
+    <div class="lyr"><label><input type="checkbox" id="ovSat">Satellite</label></div>
   </div>
   <div class="keys">
     <div class="key" data-box="ovPireps"><h5>Pilot reports</h5>
@@ -381,6 +383,9 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
     </div>
     <div class="key" data-box="ovIsigmet"><h5>Severe warnings</h5>
       <div class="kchips" id="keyIsigmet"></div><p class="kinfo" id="infoIsigmet"></p>
+    </div>
+    <div class="key" data-box="ovSat"><h5>Satellite</h5>
+      <p class="kinfo">Aerial photos instead of the street map. Zoom in on an airport to see which way the runways point, then turn on Wind (Surface) to check for a crosswind.</p>
     </div>
     <div class="key knone" data-box="">Hold a layer to see its key</div>
   </div>
@@ -628,7 +633,7 @@ const cToF = c => Math.round(c*9/5+32);
 
 
 // ---------- map ----------
-const map = L.map("map", {zoomControl:false, worldCopyJump:true}).setView([39, -97], matchMedia("(max-width:600px)").matches ? 3 : 4);
+const map = L.map("map", {zoomControl:false, worldCopyJump:true, maxZoom:19}).setView([39, -97], matchMedia("(max-width:600px)").matches ? 3 : 4);
 L.control.zoom({position:"topright"}).addTo(map);
 
 // One-finger zoom (like Google Maps): tap, then tap again, hold and slide
@@ -699,11 +704,29 @@ L.control.zoom({position:"topright"}).addTo(map);
     window.addEventListener(type, e => { if(Date.now() < blockClicksUntil){ e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   }
 })();
-// Standard OpenStreetMap tiles (no key needed), darkened with a CSS filter.
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 10, className: "dark-tiles",
+// Background map. Both are free with no key. maxNativeZoom is the deepest zoom
+// the server has tiles for; past it Leaflet stretches the last tiles, so the
+// map never goes black when you zoom in close (to a runway, say).
+// Street map: standard OpenStreetMap tiles, darkened with a CSS filter.
+const streetBase = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxNativeZoom: 19, maxZoom: 19, className: "dark-tiles",
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Data: NOAA AWC'
-}).addTo(map);
+});
+// Satellite: Esri World Imagery aerial photos, sharp enough to see runways and their markings.
+const satBase = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+  maxNativeZoom: 18, maxZoom: 19, className: "sat-tiles",
+  attribution: 'Imagery &copy; <a href="https://www.esri.com/">Esri</a>, Maxar, Earthstar Geographics · Data: NOAA AWC'
+});
+function setBase(){
+  const sat = document.getElementById("ovSat").checked;
+  const on = sat ? satBase : streetBase, off = sat ? streetBase : satBase;
+  if(map.hasLayer(off)) map.removeLayer(off);
+  if(!map.hasLayer(on)) on.addTo(map);
+  try{ localStorage.setItem("base_sat", sat ? "1" : "0"); }catch(e){}
+}
+try{ document.getElementById("ovSat").checked = localStorage.getItem("base_sat") === "1"; }catch(e){}
+document.getElementById("ovSat").addEventListener("change", setBase);
+setBase();
 const layer = L.layerGroup().addTo(map);
 
 let reports = [], shownList = [];
@@ -1733,7 +1756,7 @@ map.createPane("radar").style.zIndex = 320;
 const radarStamp = () => Math.floor(Date.now() / 120000);
 const radarLayer = L.tileLayer.wms("https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows", {
   layers: "conus_bref_qcd", format: "image/png", transparent: true, _: radarStamp(),
-  pane: "radar", opacity: .75, maxZoom: 12,
+  pane: "radar", opacity: .75, maxZoom: 19,
   attribution: 'Radar: NOAA MRMS via <a href="https://opengeo.ncep.noaa.gov/">NWS</a>'
 });
 function refreshRadar(){ radarLayer.setParams({ _: radarStamp() }); }
