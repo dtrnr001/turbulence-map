@@ -147,6 +147,14 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
 .wa-det.sel{color:var(--accent)}
 .wa-thumb{position:absolute;left:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#e6edf2;border:3px solid var(--accent);box-shadow:0 2px 8px #0008;transition:top .15s ease;pointer-events:none}
 #windAlt.drag .wa-thumb{transition:none}
+/* ---------- "Turbulence now" height slider: same spot and look as the wind one, but every 1,000 ft ---------- */
+#turbAlt{position:fixed;z-index:1150;right:12px;top:50%;margin-top:-98px;height:196px;width:64px;padding:0;
+  border-radius:14px;transition:transform .2s ease,opacity .2s ease;touch-action:none;-webkit-user-select:none;user-select:none;cursor:pointer}
+#turbAlt.off{transform:translateX(130%);opacity:0;pointer-events:none}
+#turbAlt b{position:absolute;left:0;right:0;top:7px;text-align:center;font-size:11px;line-height:13px;color:var(--accent);white-space:nowrap}
+#turbAlt .wa-rail{top:40px;bottom:20px}
+#turbAlt .wa-thumb{transition:none}
+#turbAlt i{position:absolute;left:41px;font-style:normal;font-size:9.5px;line-height:12px;margin-top:-6px;color:var(--muted)}
 .lyr .alt{color:var(--muted);font-size:11px;margin-left:3px}
 /* ---------- flight timeline bar (bottom of the screen when a route is set) ---------- */
 #tl{left:356px;right:60px;bottom:22px;max-width:780px;margin:0 auto;padding:7px 12px 6px}
@@ -202,6 +210,9 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
 .pfkey{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:10.5px;color:var(--muted);margin:4px 0 0 34px}
 .pfkey i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:3px;vertical-align:-1px}
 .pfkey i.na{background:repeating-linear-gradient(135deg,#55636e 0 2px,transparent 2px 4px);border:1px solid #55636e;box-sizing:border-box}
+#profSrc{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.35}
+#profSrc b{color:var(--text);font-weight:600}
+#profSrc:empty{display:none}
 #profSum{font-size:12.5px;color:#e6edf2;margin-top:5px;min-height:17px}
 #profSum .ov{font-weight:600}
 #profNote{font-size:12px;color:#cfd9e0;margin-top:3px;min-height:16px}
@@ -249,7 +260,7 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
   .lyr input{width:14px;height:14px}
   .lyr .alt{font-size:10px;margin-left:1px}
   .tltrack{margin:2px 10px 0}
-  #windAlt{right:8px;margin-top:0;top:auto;bottom:var(--wab, 260px)}
+  #windAlt,#turbAlt{right:8px;margin-top:0;top:auto;bottom:var(--wab, 260px)}
   .tlfun{font-size:13px}
   .tlfun input{width:18px;height:18px}
   #left .drawer{position:fixed;left:0;right:0;bottom:0;z-index:1200;max-height:72vh;border-radius:16px 16px 0 0;padding:6px 16px calc(16px + env(safe-area-inset-bottom));transition:transform .2s}
@@ -342,9 +353,13 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
   <button class="wa-det" data-lvl="sfc" aria-label="Surface"><span>Surface</span></button>
   <div class="wa-thumb"></div>
 </div>
+<div class="panel off" id="turbAlt" role="slider" aria-label="Turbulence now: height" aria-valuemin="0" aria-valuemax="45000" tabindex="0">
+  <b></b><div class="wa-rail"></div><div class="wa-thumb"></div>
+</div>
 <div class="panel" id="legend">
   <div class="lyrs">
     <div class="lyr"><label><input type="checkbox" id="ovPireps" checked>Pilot reports</label></div>
+    <div class="lyr"><label><input type="checkbox" id="ovTurb">Turbulence now<span class="alt" id="turbTag"></span></label></div>
     <div class="lyr"><label><input type="checkbox" id="ovGairmet">Hazard forecasts (US)</label></div>
     <div class="lyr"><label><input type="checkbox" id="ovIsigmet">Severe warnings</label></div>
     <div class="lyr"><label><input type="checkbox" id="qtRadar">Radar</label></div>
@@ -361,6 +376,13 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
       <div><span class="sw" style="background:var(--lgt)"></span>Light</div>
       <div><span class="sw" style="background:var(--none)"></span><span class="lf">Smooth / none</span><span class="ls">Smooth</span></div>
       <p class="kinfo" id="counts"></p>
+    </div>
+    <div class="key" data-box="ovTurb"><h5>Turbulence now</h5>
+      <div><span class="sw" style="background:var(--extm)"></span>Extreme</div>
+      <div><span class="sw" style="background:var(--sev)"></span>Severe</div>
+      <div><span class="sw" style="background:var(--mod)"></span>Moderate</div>
+      <div><span class="sw" style="background:var(--lgt)"></span>Light</div>
+      <p class="kinfo" id="turbInfo"></p>
     </div>
     <div class="key" data-box="qtRadar"><h5>Radar</h5>
       <div><span class="bar" style="background:#e23cdc"></span>Severe, hail</div>
@@ -405,7 +427,7 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
 
 <div class="panel" id="prof" role="dialog" aria-labelledby="profTitle" hidden>
   <div class="pfhead">
-    <h3 id="profTitle">Flight profile <span id="profRoute"></span><small>Estimated scenario<span class="lf">: side view of your route with NOAA's turbulence forecast</span></small></h3>
+    <h3 id="profTitle">Flight profile <span id="profRoute"></span><small>Estimated scenario<span class="lf">: side view of your route with NOAA's turbulence estimates</span></small></h3>
     <button id="profClose" aria-label="Close the flight profile">×</button>
   </div>
   <div class="pfctl">
@@ -417,7 +439,8 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
     <div class="pfaxis" id="profAxis" aria-hidden="true"></div>
     <div class="pfscroll" id="profScroll"><canvas id="profCv" role="img" aria-label="Side view of the flight"></canvas></div>
   </div>
-  <div class="pfkey"><span><i style="background:var(--lgt);opacity:.45"></i>Light</span><span><i style="background:var(--mod)"></i>Moderate</span><span><i style="background:var(--sev)"></i>Severe</span><span><i style="background:var(--extm)"></i>Extreme</span><span><i class="na"></i>No forecast</span><span><i style="background:#2c2a26;border:1px solid #4a453d;box-sizing:border-box"></i>Ground</span><span><i style="background:#fff;height:2px;vertical-align:3px"></i>Your path (dim: no forecast)</span></div>
+  <div class="pfkey"><span><i style="background:var(--lgt);opacity:.45"></i>Light</span><span><i style="background:var(--mod)"></i>Moderate</span><span><i style="background:var(--sev)"></i>Severe</span><span><i style="background:var(--extm)"></i>Extreme</span><span><i class="na"></i>No data</span><span><i style="background:#2c2a26;border:1px solid #4a453d;box-sizing:border-box"></i>Ground</span><span><i style="background:#fff;height:2px;vertical-align:3px"></i>Your path (dim: no data)</span></div>
+  <div id="profSrc"></div>
   <div id="profSum" aria-live="polite"></div>
   <div id="profNote"></div>
   <details id="profFine"><summary>Assumptions and data</summary><p id="profFineTxt"></p></details>
@@ -447,13 +470,15 @@ button.link{background:none;border:none;color:var(--accent);padding:2px 0;font-s
     <h4>Trip timeline</h4>
     <p>Once a route is set, a bar along the bottom shows the whole trip from left to right, drawn to scale: each flight, each layover (with its airport code), and turbulence icons where bumpy reports and turbulence forecasts and warnings sit along the way. Flight times are estimates (about 480 mph plus 35 minutes per flight for taxi, climb and descent), and you can choose how long to allow per layover in My flight. Reports describe the air right now, so conditions will change by the time you get there. Tap an icon for details, or tap the title to fold the bar away. Turn on <b>Fun tips</b> for a lighthearted guess at a smooth stretch to use the bathroom, and a heads-up to finish your drink before the bumps.</p>
     <h4>Flight profile (side view)</h4>
-    <p>Tap <b>Side view</b> on the trip timeline to see your trip from the side: time along the bottom, altitude up the side, and NOAA's turbulence forecast (GTG) shaded where it's expected, so you can tell whether rough air sits at, above or below your cruising height. Pick a cruise altitude with − and +, and a departure time; each spot uses the forecast hour you'd be there. The white line is your estimated path (climb about 20 minutes, cruise, descend about 30 minutes) and turns colored where it runs through forecast turbulence. Tap anywhere on the chart for details, and swipe sideways on long trips. Hatched areas have no forecast: GTG covers the lower 48 US states and the next 9 hours only. The colors are for an airliner-size plane. It's a forecast and an estimate, not a promise of what you'll feel.</p>
+    <p>Tap <b>Side view</b> on the trip timeline to see your trip from the side: time along the bottom, altitude up the side, and NOAA's turbulence forecast (GTG) shaded where it's expected, so you can tell whether rough air sits at, above or below your cruising height. Pick a cruise altitude with − and +, and a departure time. Spots you'd reach within the next hour use NOAA's right-now estimate (GTGN, see <b>Turbulence now</b> below); later ones use the forecast hour you'd be there. A dashed line on the chart marks the switch. The white line is your estimated path (climb about 20 minutes, cruise, descend about 30 minutes) and turns colored where it runs through forecast turbulence. Tap anywhere on the chart for details, and swipe sideways on long trips. Hatched areas have no forecast: GTG covers the lower 48 US states and the next 9 hours only. The colors are for an airliner-size plane. It's a forecast and an estimate, not a promise of what you'll feel.</p>
+    <h4>Turbulence now</h4>
+    <p>This layer shades where NOAA's Graphical Turbulence Guidance Nowcast (GTGN) puts turbulence right now over the lower 48 US states, at the height you pick: press and hold <b>Turbulence now</b> for its key and a height slider. NOAA makes a new one every 15 minutes by correcting a short forecast with pilot reports, automatic sensors on airliners, radar, lightning and ground stations, so it fills the gaps between pilot reports. It's a computer estimate that already includes those reports, so a match with a nearby dot isn't separate proof. The dots are what pilots actually felt. No shading means smooth air or, low down over mountains, ground. If the newest estimate is more than an hour old, the layer hides itself instead of showing old data as "now".</p>
     <h4>Overlays</h4>
     <p><b>Hazard forecasts (US)</b> (dashed shapes) show where moderate turbulence, icing, low clouds and strong winds are expected over the US. Pilots call these G-AIRMETs. <b>Severe weather warnings</b> (solid shapes) cover more serious hazards: severe turbulence, thunderstorms, icing and volcanic ash, worldwide, including over oceans. Pilots call these SIGMETs.</p>
     <h4>Radar and winds aloft</h4>
     <p>The checkboxes at the bottom turn each layer on or off. Press and hold one to see its color key (one at a time, on the left); tap the map to close it. Besides the pilot reports, hazard forecasts and severe weather warnings, you can add <b>radar</b> (rain and storms from NOAA's quality-controlled radar mosaic, which filters out birds, bugs and ground clutter; refreshed every 5 minutes) and <b>wind</b> (forecast winds over North America, the North Atlantic and Europe at 34,000 ft where airliners cruise, at 10,000 ft, or at the surface; press and hold Wind to pick the altitude on the slider at the right). Turbulence is more common near storms, along the edges of a strong jet stream, and in strong surface winds near the ground, so these help explain the reports.</p>
     <h4>Where the data comes from</h4>
-    <p>NOAA's Aviation Weather Center; radar from NOAA's MRMS mosaic; winds from NOAA's GFS model (North America and the North Atlantic) and DWD's ICON-EU model (Europe) via <a href="https://open-meteo.com/" style="color:var(--accent)">Open-Meteo</a> (CC BY 4.0). The map refreshes itself every few minutes. The pill at the top says how old the newest data is (green is fresh, amber is getting old, red means the feed has stalled), and you can tap it to refresh right away. It's for curiosity and context, not flight planning.</p>
+    <p>NOAA's Aviation Weather Center; turbulence estimates and forecasts from NOAA's GTGN and GTG; radar from NOAA's MRMS mosaic; winds from NOAA's GFS model (North America and the North Atlantic) and DWD's ICON-EU model (Europe) via <a href="https://open-meteo.com/" style="color:var(--accent)">Open-Meteo</a> (CC BY 4.0). The map refreshes itself every few minutes. The pill at the top says how old the newest data is (green is fresh, amber is getting old, red means the feed has stalled), and you can tap it to refresh right away. It's for curiosity and context, not flight planning.</p>
   </div>
 </div>
 
@@ -1511,38 +1536,62 @@ function loadGtg(){
   return PF.loading ||= fetch("gtg.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : null).catch(() => null)
     .then(d => { PF.loading = null; if(d && d.hours){ PF.data = d; PF.loadedAt = Date.now(); } return PF.data; });
 }
-// Category at a spot, height and time, or null when there's no forecast for it
+// site/gtgn.json is built by gtgn_now.py from NOAA's nowcast (GTGN): the same boxes, levels and categories as gtg.json,
+// but one snapshot of right now. Used for spots reached within the next hour, and for the "Turbulence now" map layer.
+const GTGN_MAX_MIN = 60;                          // an estimate older than this isn't "now" (same limit in gtgn_now.py)
+const GTGN_AHEAD_MIN = 60;                        // how far ahead in the flight it's used; the forecast takes over after that
+const NC = {data: null, loadedAt: 0, loading: null};
+function loadGtgn(){
+  if(Date.now() - NC.loadedAt < REFRESH_MS - 5000) return Promise.resolve();
+  return NC.loading ||= fetch("gtgn.json", {cache: "no-cache"}).then(r => r.ok ? r.json() : null).catch(() => null)
+    .then(d => { NC.loading = null; NC.loadedAt = Date.now(); if(d && d.cat && d.valid) NC.data = d; });
+}
+// the nowcast if it's recent enough to call "now", otherwise null
+function gtgnNow(){
+  const age = NC.data ? (Date.now() - Date.parse(NC.data.valid)) / 60000 : NaN;
+  return age <= GTGN_MAX_MIN && age > -15 ? NC.data : null;
+}
+// Category in the box around a spot, or null when there's no data for it. d: gtg.json or gtgn.json; cat: one of its strings
+function boxCat(d, cat, lat, lon, k){
+  const g = d.grid; lon = ((lon + 180) % 360 + 360) % 360 - 180;
+  const i = Math.floor((lat - g.lat0) / g.d), j = Math.floor((lon - g.lon0) / g.d), nl = d.levelsFt.length;
+  if(i < 0 || j < 0 || i >= g.nlat || j >= g.nlon || k < 0 || k >= nl) return null;
+  const c = cat[(i * g.nlon + j) * nl + k];
+  return c === "." || c === undefined ? null : +c;
+}
+// Forecast category at a spot, height and time, or null when there's no forecast for it
 function gtgAt(lat, lon, ft, t){
   const d = PF.data; if(!d) return null;
   const v0 = Date.parse(d.hours[0].valid), hi = Math.round((t - v0) / 3600e3);
   if(hi < 0 || hi >= d.hours.length || Math.abs(t - Date.parse(d.hours[hi].valid)) > 45 * 60000) return null;
-  const g = d.grid; lon = ((lon + 180) % 360 + 360) % 360 - 180;
-  const i = Math.floor((lat - g.lat0) / g.d), j = Math.floor((lon - g.lon0) / g.d);
-  if(i < 0 || j < 0 || i >= g.nlat || j >= g.nlon) return null;
-  const L = d.levelsFt, k = Math.round(ft / 1000);
-  if(k < 0 || k >= L.length) return null;
-  const c = d.hours[hi].cat[(i * g.nlon + j) * L.length + k];
-  return c === "." || c === undefined ? null : +c;
+  return boxCat(d, d.hours[hi].cat, lat, lon, Math.round(ft / 1000));
 }
 function pathFt(m, s, d, cruise){
   const up = Math.min(CLIMB_MIN, d / 3), down = Math.min(DESC_MIN, d / 3), x = m - s;
   return Math.max(0, Math.round(cruise * Math.min(1, x / up, (d - x) / down)));
 }
 
-// One column per route point (~10 miles apart): when you'd be there, and the forecast up the whole column
+// One column per route point (~10 miles apart): when you'd be there, and the turbulence up the whole column,
+// from the right-now estimate for the next hour (src "now") and from the forecast after that (src "fc")
 function buildProfile(){
-  const plan = tripPlan(), dep = Date.now() + +$("profDep").value * 60000, cruise = +$("profAlt").value;
+  const now = Date.now(), nc = gtgnNow();
+  const plan = tripPlan(), dep = now + +$("profDep").value * 60000, cruise = +$("profAlt").value;
   const nl = PF.data ? PF.data.levelsFt.length : 46, cols = [];
   plan.legs.forEach(({leg, i, s, d}) => {
     const n = leg.pts.length - 1;
     leg.pts.forEach((p, j) => {
-      const m = s + j / n * d, t = dep + m * 60000, cats = [];
-      for(let k = 0; k < nl; k++) cats.push(gtgAt(p[0], p[1], k * 1000, t));
+      const m = s + j / n * d, t = dep + m * 60000;
+      let cats = [], src = "fc";
+      if(nc && t < now + GTGN_AHEAD_MIN * 60000){
+        for(let k = 0; k < nl; k++) cats.push(boxCat(nc, nc.cat, p[0], p[1], k));
+        if(cats.some(v => v !== null)) src = "now"; else cats = [];
+      }
+      if(src === "fc") for(let k = 0; k < nl; k++) cats.push(gtgAt(p[0], p[1], k * 1000, t));
       const first = cats.findIndex(v => v !== null);
-      cols.push({m, t, lat: p[0], lon: p[1], leg: i, cats, ground: first > 0 && first < 15 ? first : 0, ft: pathFt(m, s, d, cruise)});
+      cols.push({m, t, lat: p[0], lon: p[1], leg: i, cats, src, ground: first > 0 && first < 15 ? first : 0, ft: pathFt(m, s, d, cruise)});
     });
   });
-  PF.cols = cols; PF.plan = plan; PF.dep = dep; PF.cruise = cruise;
+  PF.cols = cols; PF.plan = plan; PF.dep = dep; PF.cruise = cruise; PF.nc = nc;
 }
 
 function drawProfile(){
@@ -1602,6 +1651,16 @@ function drawProfile(){
     g.strokeStyle = v ? color(GTG_RANK[v]) : (gone(a, va) || gone(b, vb)) ? "#ffffff70" : "#ffffff"; g.lineWidth = v >= 2 ? 4.5 : v ? 3 : 2.2; g.lineCap = "round";
     g.beginPath(); g.moveTo(X(a.m), Y(a.ft)); g.lineTo(X(b.m), Y(b.ft)); g.stroke();
   }
+  // where the right-now estimate hands over to the forecast
+  const sw = switchMin();
+  if(sw !== null){
+    const x = Math.round(X(sw)) + .5;
+    g.setLineDash([3, 3]); g.strokeStyle = "#e6edf2"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.setLineDash([]);
+    g.font = "600 10px system-ui,sans-serif";
+    const tag = (txt, left) => { const w = g.measureText(txt).width + 8; if(left && x < w + 4) return;
+      g.fillStyle = "#0f1418cc"; g.fillRect(left ? x - w - 2 : x + 2, 2, w, 14); g.fillStyle = "#e6edf2"; g.textAlign = "left"; g.fillText(txt, (left ? x - w - 2 : x + 2) + 4, 12.5); };
+    tag("Now", true); tag("Forecast", false);
+  }
   // selected spot
   if(PF.sel){
     const {ci, k} = PF.sel, c = cols[ci];
@@ -1625,7 +1684,22 @@ function drawProfile(){
   $("profAxis").style.height = H + "px"; $("profAxis").innerHTML = ax.join("") + `<span style="top:${H + 14}px">ft</span>`;
 }
 
-// Stretches of the path inside forecast turbulence, leg by leg, plus strong patches close above or below the cruise
+// Minutes into the trip where the chart changes from the right-now estimate to the forecast, or null if it doesn't
+function switchMin(){
+  const i = PF.cols.findIndex((c, i) => i && c.src === "fc" && PF.cols[i - 1].src === "now");
+  return i < 0 ? null : (PF.cols[i - 1].m + PF.cols[i].m) / 2;
+}
+// One line under the chart saying which data is shown and when it's for
+function profileSource(){
+  const now = PF.cols.some(c => c.src === "now"), fc = PF.cols.some(c => c.src === "fc" && c.cats.some(v => v !== null));
+  const nc = now && `right-now estimate (GTGN) for ${esc(localTime(new Date(PF.nc.valid)))}`;
+  const f = fc && `forecast (GTG) for the hour you'd be there`;
+  $("profSrc").innerHTML = now && fc ? `<b>Next hour:</b> ${nc}. <b>After that:</b> ${f}.`
+    : now ? `<b>Showing:</b> ${nc}.`
+    : fc ? `<b>Showing:</b> ${f}.${+$("profDep").value < GTGN_AHEAD_MIN && !PF.nc ? " No recent right-now estimate is available." : ""}` : "";
+}
+
+// Stretches of the path inside turbulence, leg by leg, plus strong patches close above or below the cruise
 function profileSummary(){
   const cols = PF.cols, runs = [];
   let cur = null;
@@ -1645,13 +1719,14 @@ function profileSummary(){
         break; }
     }
   });
+  const have = PF.data || PF.nc;
   const known = cols.filter(c => Math.round(c.ft / 1000) >= c.ground);
   const unknown = known.filter(c => c.cats[Math.round(c.ft / 1000)] === null).length / Math.max(1, known.length);
   const span = r => r.b - r.a < 4 ? `around ${fmtDur(r.a)} in` : `${fmtDur(r.a)}–${fmtDur(r.b)} in`;
   const word = v => `<span class="ov" style="color:${color(GTG_RANK[v])}">${GTG_WORD[v].toLowerCase()}</span>`;
   let html;
-  if(!PF.data) html = `<span class="muted">The turbulence forecast isn't available right now. Try again in a few minutes.</span>`;
-  else if(unknown > .97) html = `<span class="muted">No turbulence forecast covers this trip: GTG covers the lower 48 US states for the next 9 hours.</span>`;
+  if(!have) html = `<span class="muted">The turbulence forecast isn't available right now. Try again in a few minutes.</span>`;
+  else if(unknown > .97) html = `<span class="muted">No turbulence data covers this trip: NOAA's estimates cover the lower 48 US states for about the next 9 hours.</span>`;
   else {
     // moderate-or-worse stretches; ones only a few minutes apart count as one
     const big = [];
@@ -1663,7 +1738,7 @@ function profileSummary(){
     const onPath = known.filter(c => Math.round(c.ft / 1000) >= c.ground && c.cats[Math.round(c.ft / 1000)] !== null);
     const lightShare = onPath.filter(c => c.cats[Math.round(c.ft / 1000)] === 1).length / Math.max(1, onPath.length);
     const light = lightShare >= .05 ? `light bumps on about ${Math.round(lightShare * 10) * 10 || 5}% of the way` : lightShare > 0 ? "a few light bumps" : "";
-    if(!big.length) html = `No moderate or worse turbulence forecast on your estimated path at ${fmtFt(PF.cruise)}${light ? `, just ${light}` : ""}.`;
+    if(!big.length) html = `No moderate or worse turbulence expected on your estimated path at ${fmtFt(PF.cruise)}${light ? `, just ${light}` : ""}.`;
     else {
       const parts = route.legs.map((leg, i) => {
         const rs = big.filter(r => r.leg === i);
@@ -1674,21 +1749,22 @@ function profileSummary(){
         return (route.legs.length > 1 ? `<b>${esc(airportLabel(leg.from))} → ${esc(airportLabel(leg.to))}:</b> ` : "")
           + top.map(r => `${word(r.v)} ${span(r)}`).join(", ") + (rest ? ` (+${rest} more)` : "");
       }).filter(Boolean);
-      html = `Forecast turbulence overlaps your estimated path: ${parts.join(". ")}.${light ? ` Also ${light}.` : ""}`;
+      html = `Turbulence expected on your estimated path: ${parts.join(". ")}.${light ? ` Also ${light}.` : ""}`;
     }
   }
-  if(PF.data && unknown <= .97 && near.length) html += ` <span class="muted">Nearby: ` + near.slice(0, 2).map(r => `${GTG_WORD[r.v].toLowerCase()} ${(Math.abs(r.dk) * 1000).toLocaleString()} ft ${r.dk > 0 ? "above" : "below"} you ${span(r)}`).join("; ") + ".</span>";
-  if(PF.data && unknown > .03 && unknown <= .97) html += ` <span class="muted">Part of the trip has no forecast (hatched).</span>`;
-  if(PF.data && Date.now() - Date.parse(PF.data.run) > 5 * 3600e3) html += ` <span class="muted">This forecast is ${Math.round((Date.now() - Date.parse(PF.data.run)) / 3600e3)} hours old.</span>`;
+  if(have && unknown <= .97 && near.length) html += ` <span class="muted">Nearby: ` + near.slice(0, 2).map(r => `${GTG_WORD[r.v].toLowerCase()} ${(Math.abs(r.dk) * 1000).toLocaleString()} ft ${r.dk > 0 ? "above" : "below"} you ${span(r)}`).join("; ") + ".</span>";
+  if(have && unknown > .03 && unknown <= .97) html += ` <span class="muted">Part of the trip has no data (hatched).</span>`;
+  if(PF.data && cols.some(c => c.src === "fc") && Date.now() - Date.parse(PF.data.run) > 5 * 3600e3) html += ` <span class="muted">This forecast is ${Math.round((Date.now() - Date.parse(PF.data.run)) / 3600e3)} hours old.</span>`;
   $("profSum").innerHTML = html;
 }
 
 function profileFine(){
-  const d = PF.data, dep = new Date(PF.dep);
+  const d = PF.data, nc = PF.nc, dep = new Date(PF.dep);
   const v = d ? `${fmtUTC(new Date(d.hours[0].valid))} to ${fmtUTC(new Date(d.hours[d.hours.length - 1].valid))}` : "";
   $("profFineTxt").innerHTML = `<b>Estimated scenario.</b> Leaving ${esc(localTime(dep))}, flying the most direct path at about 480 mph (35 minutes added per flight), climbing for about ${CLIMB_MIN} minutes, cruising at ${esc(fmtFt(PF.cruise))}, and descending for the last ${DESC_MIN}. Real flights follow airways, change altitude and dodge weather.<br>`
-    + (d ? `<b>Forecast:</b> NOAA Graphical Turbulence Guidance (GTG v4), run ${esc(fmtUTC(new Date(d.run)))}, valid ${esc(v)} UTC. Each spot uses the forecast hour closest to when you'd be there. To keep the file small, the forecast is grouped into boxes about 30 miles wide and 1,000 ft tall; each box shows a value near the roughest 10% of the full-detail forecast inside it, so small rough patches still show up.<br>`
-         + `<b>Colors</b> are for an airliner-size plane, from GTG's turbulence strength (EDR): light from 0.15, moderate from 0.22, severe from 0.34, extreme from 0.45. Heights are above sea level; the flight levels pilots use can differ by a few hundred feet. Hatched means no forecast: outside the lower 48 states, or beyond the forecast hours.` : "");
+    + (nc ? `<b>Next hour:</b> NOAA Graphical Turbulence Guidance Nowcast (GTGN), valid ${esc(fmtUTC(new Date(nc.valid)))} UTC, used for spots you'd reach within ${GTGN_AHEAD_MIN} minutes from now. It's a computer estimate that starts from a short forecast and corrects it with pilot reports, aircraft sensors, radar, lightning and ground stations.<br>` : "")
+    + (d ? `<b>Forecast:</b> NOAA Graphical Turbulence Guidance (GTG v4), run ${esc(fmtUTC(new Date(d.run)))}, valid ${esc(v)} UTC. Each spot uses the forecast hour closest to when you'd be there. To keep the files small, both are grouped into boxes about 30 miles wide and 1,000 ft tall; each box shows a value near the roughest 10% of the full-detail data inside it, so small rough patches still show up.<br>` : "")
+    + (d || nc ? `<b>Colors</b> are for an airliner-size plane, from GTG's turbulence strength (EDR): light from 0.15, moderate from 0.22, severe from 0.34, extreme from 0.45. Heights are above sea level; the flight levels pilots use can differ by a few hundred feet. Hatched means no data: outside the lower 48 states, or beyond the forecast hours.` : "");
 }
 
 function profNoteDefault(){ $("profNote").innerHTML = `<span class="muted">Tap the chart for details${PF.W > $("profScroll").clientWidth + 4 ? "; swipe sideways to see the whole trip" : ""}.</span>`; }
@@ -1696,10 +1772,10 @@ function profNoteDefault(){ $("profNote").innerHTML = `<span class="muted">Tap t
 async function renderProfile(){
   if($("prof").hidden || !route) return;
   $("profRoute").textContent = "· " + route.airports.map(airportLabel).join(" → ");
-  if(!PF.data) $("profSum").innerHTML = `<span class="muted">Loading the turbulence forecast…</span>`;
-  await loadGtg();
+  if(!PF.data && !gtgnNow()) $("profSum").innerHTML = `<span class="muted">Loading the turbulence data…</span>`;
+  await Promise.all([loadGtg(), loadGtgn()]);
   if($("prof").hidden || !route) return;
-  buildProfile(); drawProfile(); profileSummary(); profileFine();
+  buildProfile(); drawProfile(); profileSource(); profileSummary(); profileFine();
   if(!PF.sel) profNoteDefault();
 }
 function openProfile(open){
@@ -1740,12 +1816,12 @@ $("profCv").onclick = e => {
   while(k1 < c.cats.length - 1 && c.cats[k1 + 1] === v) k1++;
   const lo = Math.max(0, k0 * 1000 - 500), hi = k1 * 1000 + 500;
   const leg = route.legs[c.leg], legName = `${airportLabel(leg.from)} → ${airportLabel(leg.to)}`;
-  const d = PF.data, hr = d && d.hours.reduce((b, h) => Math.abs(Date.parse(h.valid) - c.t) < Math.abs(Date.parse(b.valid) - c.t) ? h : b);
+  const d = PF.data, isNow = c.src === "now", hr = d && d.hours.reduce((b, h) => Math.abs(Date.parse(h.valid) - c.t) < Math.abs(Date.parse(b.valid) - c.t) ? h : b);
   const where = `about ${fmtDur(c.m)} in (${esc(legName)}), when you'd be at ${esc(fmtFt(c.ft))}`;
   $("profNote").innerHTML = v === null
-    ? `<b>No forecast</b> here (outside the lower 48 states or beyond the forecast hours), ${where}.`
-    : k < c.ground ? `<b>Ground</b> (the forecast has no values below the terrain here), ${where}.`
-    : `<b style="color:${v ? color(GTG_RANK[v]) : "inherit"}">${GTG_WORD[v]}</b> ${v ? "turbulence forecast" : "air forecast"} from ${esc(fmtFt(lo))} to ${hi >= PF.top ? "45,000 ft and up" : esc(fmtFt(hi))}, ${where}. <span class="muted">GTG valid ${esc(fmtUTC(new Date(hr.valid)))}, from the ${esc(fmtUTC(new Date(d.run)))} run.</span>`;
+    ? `<b>No data</b> here (outside the lower 48 states or beyond the forecast hours), ${where}.`
+    : k < c.ground ? `<b>Ground</b> (there are no values below the terrain here), ${where}.`
+    : `<b style="color:${v ? color(GTG_RANK[v]) : "inherit"}">${GTG_WORD[v]}</b> ${v ? "turbulence" : "air"} ${isNow ? "right now" : "forecast"} from ${esc(fmtFt(lo))} to ${hi >= PF.top ? "45,000 ft and up" : esc(fmtFt(hi))}, ${where}. <span class="muted">${isNow ? `Estimate (GTGN) valid ${esc(fmtUTC(new Date(PF.nc.valid)))}` : `GTG valid ${esc(fmtUTC(new Date(hr.valid)))}, from the ${esc(fmtUTC(new Date(d.run)))} run`}.</span>`;
   if(PF.marker) PF.marker.remove();
   PF.marker = L.circleMarker([c.lat, c.lon], {pane: "route", radius: 7, color: "#fff", weight: 3, fillColor: v ? color(GTG_RANK[v]) : "#5fb3ff", fillOpacity: 1, interactive: false}).addTo(map);
 };
@@ -2037,6 +2113,82 @@ function placeWindAltBox(){
 }
 windKeyRows(); placeWindAlt();
 
+// ---------- "Turbulence now": the nowcast (gtgn.json) at one height, shaded on the map ----------
+map.createPane("turbnow").style.zIndex = 325; // over radar, under wind, hazards and reports; never tappable
+map.getPane("turbnow").style.pointerEvents = "none";
+const TURB_ALPHA = [0, .3, .5, .6, .65];
+let turbFt = 35000;
+try{ const v = localStorage.getItem("turbAlt"); if(v !== null && +v >= 0 && +v <= 45000) turbFt = Math.round(+v / 1000) * 1000; }catch(e){}
+// Drawn as map tiles, so the boxes stay sharp at any zoom
+const TurbTiles = L.GridLayer.extend({
+  createTile(coords){ const cv = document.createElement("canvas"); this.paint(cv, coords); return cv; },
+  paint(cv, coords){
+    const n = this.getTileSize().x, dpr = Math.min(3, Math.ceil(devicePixelRatio || 1)), S = n * dpr;
+    cv.width = cv.height = S;
+    const d = gtgnNow(); if(!d) return;
+    const g = d.grid, k = Math.round(turbFt / 1000), c = cv.getContext("2d");
+    const nw = map.unproject([coords.x * n, coords.y * n], coords.z), se = map.unproject([(coords.x + 1) * n, (coords.y + 1) * n], coords.z);
+    const px = (lat, lon) => { const p = map.project([lat, lon], coords.z); return [Math.round((p.x - coords.x * n) * dpr), Math.round((p.y - coords.y * n) * dpr)]; };
+    const i0 = Math.max(0, Math.floor((se.lat - g.lat0) / g.d)), i1 = Math.min(g.nlat - 1, Math.floor((nw.lat - g.lat0) / g.d));
+    const j0 = Math.max(0, Math.floor((nw.lng - g.lon0) / g.d)), j1 = Math.min(g.nlon - 1, Math.floor((se.lng - g.lon0) / g.d));
+    for(let i = i0; i <= i1; i++) for(let j = j0; j <= j1; j++){
+      const la = g.lat0 + i * g.d, lo = g.lon0 + j * g.d, v = boxCat(d, d.cat, la + g.d / 2, lo + g.d / 2, k);
+      if(!v) continue;
+      const [x0, y1] = px(la, lo), [x1, y0] = px(la + g.d, lo + g.d);
+      c.globalAlpha = TURB_ALPHA[v]; c.fillStyle = color(GTG_RANK[v]); c.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+  },
+  repaint(){ for(const t of Object.values(this._tiles || {})) this.paint(t.el, t.coords); }
+});
+const turbLayer = new TurbTiles({pane: "turbnow", maxZoom: 19, bounds: [[24, -126], [50, -65]],
+  attribution: 'Turbulence now: <a href="https://www.nco.ncep.noaa.gov/">NOAA</a> GTGN'});
+// Show the layer only while the estimate is recent enough; the pill and the key say so when it isn't
+function syncTurb(){
+  const on = $("ovTurb").checked, d = gtgnNow(), waiting = !NC.loadedAt;
+  if(on && d){ map.hasLayer(turbLayer) ? turbLayer.repaint() : turbLayer.addTo(map); }
+  else if(map.hasLayer(turbLayer)) map.removeLayer(turbLayer);
+  $("turbTag").textContent = on && !d && !waiting ? "no data" : turbFt ? turbFt / 1000 + "k" : "sfc";
+  const at = turbFt ? fmtFt(turbFt) : "the surface";
+  $("turbInfo").innerHTML = d ? `At ${at}<br>${esc(localTime(new Date(d.valid)))} estimate` : waiting ? `At ${at}` : "No recent estimate, so nothing is shown";
+}
+async function setTurb(){
+  try{ localStorage.setItem("ov_turb", $("ovTurb").checked ? "1" : "0"); }catch(e){}
+  syncTurb();
+  if($("ovTurb").checked || keyOpen === "ovTurb"){ await loadGtgn(); syncTurb(); }
+}
+function placeTurbAlt(){
+  const el = $("turbAlt"), rail = el.querySelector(".wa-rail");
+  const y = ft => rail.offsetTop + (1 - ft / 45000) * rail.offsetHeight;
+  el.querySelector(".wa-thumb").style.top = y(turbFt) + "px";
+  el.querySelector("b").textContent = turbFt ? fmtFt(turbFt) : "Surface";
+  el.querySelectorAll("i").forEach(t => { t.style.top = y(+t.dataset.ft) + "px"; });
+  el.setAttribute("aria-valuenow", turbFt); el.setAttribute("aria-valuetext", fmtFt(turbFt));
+}
+function setTurbFt(ft){
+  ft = Math.max(0, Math.min(45000, Math.round(ft / 1000) * 1000));
+  const changed = ft !== turbFt; turbFt = ft;
+  try{ localStorage.setItem("turbAlt", String(ft)); }catch(e){}
+  placeTurbAlt();
+  if(!$("ovTurb").checked){ $("ovTurb").checked = true; setTurb(); syncKeys(); }  // picking a height turns the layer on
+  else if(changed) syncTurb();
+}
+{
+  const el = $("turbAlt"), rail = el.querySelector(".wa-rail"); let dragging = false;
+  for(const ft of [40000, 30000, 20000, 10000, 0]){ const t = document.createElement("i"); t.dataset.ft = ft; t.textContent = ft ? ft / 1000 + "k" : "Sfc"; el.appendChild(t); }
+  const at = e => { const r = rail.getBoundingClientRect(); setTurbFt((1 - (e.clientY - r.top) / r.height) * 45000); };
+  el.addEventListener("pointerdown", e => { dragging = true; el.setPointerCapture(e.pointerId); at(e); e.preventDefault(); });
+  el.addEventListener("pointermove", e => { if(dragging) at(e); });
+  ["pointerup", "pointercancel"].forEach(t => el.addEventListener(t, () => { dragging = false; }));
+  el.addEventListener("keydown", e => { const s = {ArrowUp: 1000, ArrowDown: -1000, PageUp: 5000, PageDown: -5000}[e.key]; if(s){ e.preventDefault(); setTurbFt(turbFt + s); } });
+}
+try{ $("ovTurb").checked = localStorage.getItem("ov_turb") === "1"; }catch(e){}
+$("ovTurb").onchange = setTurb;
+placeTurbAlt();
+// every minute (and when the phone wakes up): get a newer estimate if there is one, and drop the layer if it's gone stale
+const tickTurb = () => { if(!document.hidden && $("ovTurb").checked) loadGtgn().then(syncTurb); };
+setInterval(tickTurb, 60000);
+document.addEventListener("visibilitychange", () => { if(!document.hidden && $("ovTurb").checked){ syncTurb(); tickTurb(); } });
+
 function schedule(){
   clearInterval(timer); timer = null;
   timer = setInterval(() => { load(); loadOverlays(); }, REFRESH_MS);
@@ -2076,6 +2228,7 @@ function syncKeys(){
   document.querySelector(".knone").hidden = !!keyOpen;
   if(typeof placeWindAltBox === "function") placeWindAltBox();
   $("windAlt").classList.toggle("off", keyOpen !== "qtWinds");
+  $("turbAlt").classList.toggle("off", keyOpen !== "ovTurb");
 }
 // on phones the key column is as tall as the checkbox panel plus the buttons under it
 function sizeKeyCol(){
@@ -2089,6 +2242,7 @@ function setKeyOpen(id){
   keyOpen = id || "";
   try{ localStorage.setItem("keyOpen", keyOpen); }catch(e){}
   syncKeys();
+  if(keyOpen === "ovTurb") setTurb();  // its key names the time of the estimate, so fetch it even if the layer is off
 }
 // tap a layer to turn it on or off; press and hold it to show its key (always in the same spot, on the left)
 document.querySelectorAll(".lyr").forEach(el => {
@@ -2106,7 +2260,7 @@ document.querySelectorAll(".lyr").forEach(el => {
 });
 document.querySelectorAll(".lyr input").forEach(b => b.addEventListener("change", syncKeys));
 map.on("click", () => { if(keyOpen) setKeyOpen(null); });
-syncKeys(); sizeKeyCol();
+syncKeys(); sizeKeyCol(); setTurb();
 // ---------- the two panels: only one open at a time; on a phone they slide up from the bottom ----------
 function isPhone(){ return matchMedia("(max-width:600px)").matches; }
 const PANELS = {pFlight: "btnFlight", pFilters: "btnFilters"};

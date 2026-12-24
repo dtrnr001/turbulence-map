@@ -38,6 +38,13 @@ jobs:
       - run: pip install -q -r requirements.txt || echo "couldn't install the GRIB reader; the flight profile keeps the last forecast"
       - name: Fetch turbulence PIREPs from NOAA AWC
         run: python fetch_pireps.py site/pirep.json
+      # NOAA's turbulence nowcast (GTGN, a new 33 MB file every 15 minutes) for "right now".
+      # Its own step, after the reports are written: whatever goes wrong here (an error, a
+      # hang, a crash in the GRIB reader), the reports still go out, just without a new nowcast.
+      - name: Shrink the newest turbulence nowcast (GTGN)
+        run: python gtgn_now.py site
+        timeout-minutes: 3
+        continue-on-error: true
       - uses: actions/configure-pages@v5
       - id: artifact
         uses: actions/upload-pages-artifact@v4

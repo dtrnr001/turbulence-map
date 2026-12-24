@@ -88,12 +88,63 @@ def write_gtg(site):
         _reuse(out, None)
 
 
+class Shrinker:
+    """Shrinks 3 km fields onto the 0.5 degree boxes. Shared with gtgn_now.py
+    so the forecast and the "right now" file always match box for box."""
+
+    def __init__(self, g):
+        """g: any GRIB message on the 3 km grid (they all share it)."""
+        import numpy as np
+        nlat, nlon = round((LAT1 - LAT0) / D), round((LON1 - LON0) / D)
+        self.nbox, self.shape = nlat * nlon, g.values.shape
+        lats, lons = g.latlons()
+        lats, lons = lats.ravel(), ((lons.ravel() + 180) % 360) - 180
+        i = np.floor((lats - LAT0) / D).astype(int)
+        j = np.floor((lons - LON0) / D).astype(int)
+        ok = (i >= 0) & (i < nlat) & (j >= 0) & (j < nlon)
+        box = np.where(ok, i * nlon + j, -1)
+        order = np.argsort(box, kind="stable")
+        sb = box[order]
+        first = np.searchsorted(sb, 0)
+        self.order, self.sb = order[first:], sb[first:]
+        self.cells, self.starts, self.counts = np.unique(self.sb, return_index=True, return_counts=True)
+
+    def level(self, g):
+        """One level -> EDR per box, -1 where there's no data."""
+        import numpy as np
+        if g.values.shape != self.shape:
+            raise RuntimeError(f"unexpected grid {g.values.shape}")
+        v = np.ma.filled(g.values.astype(np.float32), -1.0).ravel()[self.order]
+        col = np.full(self.nbox, -1.0, dtype=np.float32)
+        if AGG == "max":
+            col[self.cells] = np.maximum.reduceat(v, self.starts)
+        else:  # a high percentile: rough patches still show, single 3 km specks don't paint a whole box
+            srt = np.lexsort((v, self.sb))
+            col[self.cells] = v[srt][self.starts + np.floor(AGG * (self.counts - 1)).astype(int)]
+        return col
+
+
+def categories(cols):
+    """[level, box] EDR -> one character per box and level, box by box, each box listing its levels bottom to top."""
+    import numpy as np
+    q = np.where(cols < 0, 5, np.digitize(cols, CATS))  # native points outside the GTG domain are -1
+    return "".join(np.array(list("01234."))[q.T.ravel()])
+
+
+def nearest_level(metres, ft):
+    """GTG's levels are 1000 ft apart in metres (30, 304, 609 ...): match a wanted ft level to the nearest."""
+    m = min(metres, key=lambda x: abs(x / 0.3048 - ft))
+    if abs(m / 0.3048 - ft) > 200:
+        raise RuntimeError(f"no level near {ft} ft")
+    return m
+
+
 def _build(out, run, url, hh, fhs):
     import numpy as np, pygrib  # only needed when there's a new run to process
 
     nlat, nlon = round((LAT1 - LAT0) / D), round((LON1 - LON0) / D)
     levels = list(range(0, TOP_FT + 1, LEVEL_STEP_FT))
-    order = starts = cells = counts = sb_sorted = None
+    shrinker = None
     hours = []
     t0 = time.time()
     for fh in fhs:
@@ -106,42 +157,15 @@ def _build(out, run, url, hh, fhs):
             m = re.match(r"(\d+) m above mean sea level", p[4])
             if p[3] == "EDPARM" and m:
                 recs[int(m.group(1))] = (offs[i], offs[i + 1] - 1)
-        # GTG's levels are 1000 ft apart in metres (30, 304, 609 ...): match each wanted ft level to the nearest
-        pick = []
-        for ft in levels:
-            m = min(recs, key=lambda x: abs(x / 0.3048 - ft))
-            if abs(m / 0.3048 - ft) > 200:
-                raise RuntimeError(f"GTG f{fh:03d} has no level near {ft} ft")
-            pick.append(recs[m])
+        pick = [recs[nearest_level(recs, ft)] for ft in levels]
         lo, hi = min(a for a, _ in pick), max(b for _, b in pick)
         blob = _get(f, (lo, hi))
-        cols = np.full((len(levels), nlat * nlon), -1.0, dtype=np.float32)
+        cols = np.empty((len(levels), nlat * nlon), dtype=np.float32)
         for k, (a, b) in enumerate(pick):
             g = pygrib.fromstring(blob[a - lo:b - lo + 1])
-            v = np.ma.filled(g.values.astype(np.float32), -1.0).ravel()
-            if order is None:
-                lats, lons = g.latlons()
-                lats, lons = lats.ravel(), ((lons.ravel() + 180) % 360) - 180
-                i = np.floor((lats - LAT0) / D).astype(int)
-                j = np.floor((lons - LON0) / D).astype(int)
-                ok = (i >= 0) & (i < nlat) & (j >= 0) & (j < nlon)
-                box = np.where(ok, i * nlon + j, -1)
-                order = np.argsort(box, kind="stable")
-                sb = box[order]
-                first = np.searchsorted(sb, 0)
-                order, sb = order[first:], sb[first:]
-                cells, starts, counts = np.unique(sb, return_index=True, return_counts=True)
-                sb_sorted = sb
-            if AGG == "max":
-                cols[k, cells] = np.maximum.reduceat(v[order], starts)
-            else:  # a high percentile: rough patches still show, single 3 km specks don't paint a whole box
-                vs = v[order]
-                srt = np.lexsort((vs, sb_sorted))
-                cols[k, cells] = vs[srt][starts + np.floor(AGG * (counts - 1)).astype(int)]
-            # a box only counts if it has data: native points outside the GTG domain are -1
-        q = np.where(cols < 0, 5, np.digitize(cols, CATS))
-        lut = np.array(list("01234."))
-        s = "".join(lut[q.T.ravel()])   # box by box, each box listing its levels bottom to top
+            shrinker = shrinker or Shrinker(g)
+            cols[k] = shrinker.level(g)
+        s = categories(cols)
         valid = run + timedelta(hours=fh)
         hours.append({"valid": valid.strftime("%Y-%m-%dT%H:%MZ"), "fh": fh, "cat": s})
         print(f"GTG f{fh:03d}: {len(blob)/1e6:.0f} MB in, {len(s)/1e3:.0f} k chars out ({time.time()-t0:.0f}s)")
